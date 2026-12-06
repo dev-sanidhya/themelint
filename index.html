@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThemeLint - review Shopify Liquid and WordPress PHP</title>
+<meta name="description" content="Paste theme files. ThemeLint flags images that hurt speed and layout, deprecated Liquid, blocking scripts, and in PHP unescaped output, SQL built from strings, missing nonces and legacy functions.">
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#262d38; --text:#e8ecf3; --muted:#98a2b3; --acc:#4c7dff; --hi:#ff6b6b; --med:#f5a524; --low:#6ea8fe; --ok:#3ddc97; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif; line-height:1.5; }
+  .wrap { max-width:1120px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { font-size:28px; margin:0 0 6px; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); margin:0 0 22px; max-width:780px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; align-items:start; }
+  @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:18px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 10px; font-weight:500; }
+  label { display:block; font-size:12px; color:var(--muted); margin:12px 0 4px; text-transform:uppercase; letter-spacing:.06em; }
+  label:first-of-type { margin-top:0; }
+  textarea { width:100%; min-height:210px; background:#0b0e13; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:12px; font:12px/1.5 ui-monospace,Menlo,Consolas,monospace; resize:vertical; white-space:pre; }
+  .btns { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:9px 14px; font:inherit; font-size:14px; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--text); }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:12px; }
+  .stat { background:#0b0e13; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .stat b { display:block; font-size:19px; font-weight:600; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .item { border:1px solid var(--line); border-left:3px solid var(--line); border-radius:8px; padding:9px 12px; margin-bottom:8px; font-size:14px; }
+  .item.high { border-left-color:var(--hi); } .item.medium { border-left-color:var(--med); } .item.low { border-left-color:var(--low); } .item.ok { border-left-color:var(--ok); }
+  .item .t { font-weight:600; } .item .d { color:var(--muted); font-size:13px; margin-top:2px; white-space:pre-wrap; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-bottom:12px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  pre { background:#0b0e13; border:1px solid var(--line); border-radius:8px; padding:12px; font:12.5px/1.55 ui-monospace,Menlo,Consolas,monospace; overflow:auto; margin:0 0 10px; white-space:pre-wrap; max-height:340px; }
+  .err { color:#ff8a8a; font-size:13px; margin-top:8px; min-height:18px; }
+  .note { color:var(--muted); font-size:12.5px; margin:10px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ThemeLint</h1>
+  <p class="sub">Store and site themes go wrong in predictable ways. Paste Shopify Liquid or WordPress PHP files (separate them with a line like // FILE: sections/product.liquid) and ThemeLint finds the issues that cost speed and security: images without lazy loading or dimensions, the deprecated img_url filter and include tag, blocking scripts, user input echoed without escaping, SQL concatenated into $wpdb queries, forms handled without a nonce check, query_posts and eval. Each finding has the file, line and fix. Runs in your browser.</p>
+  <div class="grid">
+    <div class="panel">
+      <h2>Input</h2>
+      <div id="inputs"></div>
+      <div class="err" id="err"></div>
+      <div class="btns"><button id="b-run">Scan the theme</button><button id="b-sample" class="ghost">Load sample</button><button id="b-clear" class="ghost">Clear</button><button id="b-copy" class="ghost">Copy result</button></div>
+      <p class="note">A pattern scan. Run Lighthouse and a proper security review before launch.</p>
+    </div>
+    <div class="panel"><h2>Result</h2><div id="out"></div></div>
+  </div>
+</div>
+<script>
+// CORE START
+function splitFiles(text) {
+  var files = [], cur = { name: 'pasted code', lines: [] };
+  String(text || '').split(/\r?\n/).forEach(function (l) { var m = /^\s*\/\/\s*FILE:\s*(.+)$/.exec(l); if (m) { if (cur.lines.join('').trim()) files.push(cur); cur = { name: m[1].trim(), lines: [] }; } else cur.lines.push(l); });
+  if (cur.lines.join('').trim()) files.push(cur); return files;
+}
+var RULES = [
+  { id: 'img-lazy', sev: 'medium', title: 'Image without lazy loading', re: /<img\b(?![^>]*\bloading=)[^>]*>/i, fix: 'Add loading="lazy" to images below the fold.' },
+  { id: 'img-size', sev: 'medium', title: 'Image without width and height', re: /<img\b(?![^>]*\bwidth=)[^>]*>/i, fix: 'Set width and height so the layout does not jump while it loads.' },
+  { id: 'img-url', sev: 'medium', title: 'Deprecated img_url filter', re: /\|\s*img_url\b/, fix: 'Use the image_url filter with the image_tag filter.' },
+  { id: 'include', sev: 'low', title: 'Deprecated Liquid include tag', re: /\{%-?\s*include\b/, fix: 'Use {% render %} so snippets get their own scope.' },
+  { id: 'script', sev: 'medium', title: 'Blocking script tag', re: /<script\b(?![^>]*\b(?:async|defer)\b)[^>]*\bsrc=[^>]*>/i, fix: 'Add defer or async, or load it after interaction.' },
+  { id: 'echo-input', sev: 'high', title: 'User input echoed without escaping', re: /echo\s+\$_(?:GET|POST|REQUEST)\b/, fix: 'Wrap it in esc_html() or esc_attr().' },
+  { id: 'echo-var', sev: 'medium', title: 'Variable echoed without escaping', re: /echo\s+\$\w+\s*;/, fix: 'Escape on output with esc_html(), esc_attr() or esc_url().' },
+  { id: 'wpdb', sev: 'high', title: 'SQL built from a string', re: /\$wpdb->(?:query|get_results|get_var|get_row)\(\s*["'][^"']*["']\s*\./, fix: 'Use $wpdb->prepare() with placeholders.' },
+  { id: 'query-posts', sev: 'medium', title: 'query_posts() is discouraged', re: /\bquery_posts\(/, fix: 'Use WP_Query or the pre_get_posts action.' },
+  { id: 'eval', sev: 'high', title: 'eval() in a theme', re: /\beval\(/, fix: 'Remove it. There is almost always a safer way.' },
+  { id: 'extract', sev: 'high', title: 'extract() on request data', re: /\bextract\(\s*\$_(?:GET|POST|REQUEST)/, fix: 'Read the fields you need explicitly and sanitise them.' }
+];
+function scan(text) {
+  var files = splitFiles(text), out = [];
+  files.forEach(function (f) {
+    var postLine = 0, hasNonce = /wp_verify_nonce|check_admin_referer|check_ajax_referer/.test(f.lines.join('\n'));
+    f.lines.forEach(function (l, i) {
+      RULES.forEach(function (r) { if (r.re.test(l)) out.push({ id: r.id, sev: r.sev, title: r.title, file: f.name, line: i + 1, fix: r.fix }); });
+      if (!postLine && /\$_POST\b/.test(l)) postLine = i + 1;
+    });
+    if (postLine && !hasNonce) out.push({ id: 'nonce', sev: 'medium', title: 'Form data handled without a nonce check', file: f.name, line: postLine, fix: 'Add a nonce to the form and verify it with wp_verify_nonce().' });
+  });
+  var order = { high: 0, medium: 1, low: 2 }; out.sort(function (a, b) { return order[a.sev] - order[b.sev]; });
+  return { files: files.length, findings: out };
+}
+function run(inputs) {
+  var r = scan(inputs[0]); if (!r.files) return { error: 'Paste at least one file. Separate several with a line like // FILE: sections/product.liquid' };
+  var c = { high: 0, medium: 0, low: 0 }; r.findings.forEach(function (f) { c[f.sev]++; });
+  return { stats: [['files', r.files], ['high', c.high], ['medium', c.medium], ['low', c.low]], items: r.findings.length ? r.findings.map(function (f) { return { sev: f.sev, title: f.title + ' (' + f.file + ':' + f.line + ')', text: f.fix }; }) : [{ sev: 'ok', title: 'No common theme problems found', text: 'Still run Lighthouse and test the checkout.' }] };
+}
+var SAMPLE_INPUTS = ['// FILE: sections/product.liquid\n<img src="{{ product.featured_image | img_url: \'600x\' }}" alt="{{ product.title }}">\n{% include \'product-card\' %}\n<script src="https://cdn.example.com/widget.js" />\n// FILE: functions.php\necho $_GET[\'q\'];\n$wpdb->query("DELETE FROM wp_posts WHERE ID = " . $id);\nquery_posts(\'cat=3\');\nif (isset($_POST[\'name\'])) { save($_POST[\'name\']); }'];
+
+// CORE END
+
+var LABELS = ["Files (separate with // FILE: path)"];
+function el(id) { return document.getElementById(id); }
+var lastText = '';
+
+function readInputs() { return LABELS.map(function (_, i) { return el('in' + i).value; }); }
+
+function render() {
+  var out = el('out'); out.innerHTML = ''; el('err').textContent = '';
+  var ins = readInputs();
+  if (!ins.some(function (s) { return s.trim(); })) { out.textContent = 'Paste input or load the sample.'; lastText = ''; return; }
+  var r;
+  try { r = run(ins); } catch (e) { el('err').textContent = 'Could not read the input: ' + e.message; return; }
+  if (r.error) { el('err').textContent = r.error; return; }
+  var parts = [];
+  if (r.stats && r.stats.length) {
+    var s = document.createElement('div'); s.className = 'stats';
+    r.stats.forEach(function (x) { var d = document.createElement('div'); d.className = 'stat'; var b = document.createElement('b'); b.textContent = x[1]; var l = document.createElement('span'); l.textContent = x[0]; d.appendChild(b); d.appendChild(l); s.appendChild(d); parts.push(x[0] + ': ' + x[1]); });
+    out.appendChild(s);
+  }
+  if (r.table) {
+    var t = document.createElement('table'), h = document.createElement('tr');
+    r.table.head.forEach(function (x) { var th = document.createElement('th'); th.textContent = x; h.appendChild(th); });
+    t.appendChild(h);
+    r.table.rows.forEach(function (row) { var tr = document.createElement('tr'); row.forEach(function (c) { var td = document.createElement('td'); td.textContent = c; tr.appendChild(td); }); t.appendChild(tr); });
+    out.appendChild(t);
+  }
+  (r.items || []).forEach(function (it) {
+    var d = document.createElement('div'); d.className = 'item ' + (it.sev || ''); var a = document.createElement('div'); a.className = 't'; a.textContent = it.title; d.appendChild(a);
+    if (it.text) { var b = document.createElement('div'); b.className = 'd'; b.textContent = it.text; d.appendChild(b); }
+    out.appendChild(d); parts.push((it.title || '') + (it.text ? ': ' + it.text : ''));
+  });
+  if (r.pre) { var p = document.createElement('pre'); p.textContent = r.pre; out.appendChild(p); parts.push(r.pre); }
+  lastText = parts.join('\n');
+}
+
+(function init() {
+  var box = el('inputs');
+  LABELS.forEach(function (l, i) {
+    var lab = document.createElement('label'); lab.setAttribute('for', 'in' + i); lab.textContent = l;
+    var ta = document.createElement('textarea'); ta.id = 'in' + i; ta.spellcheck = false; ta.value = SAMPLE_INPUTS[i] || '';
+    ta.addEventListener('input', render);
+    box.appendChild(lab); box.appendChild(ta);
+  });
+  el('b-run').addEventListener('click', render);
+  el('b-sample').addEventListener('click', function () { LABELS.forEach(function (_, i) { el('in' + i).value = SAMPLE_INPUTS[i] || ''; }); render(); });
+  el('b-clear').addEventListener('click', function () { LABELS.forEach(function (_, i) { el('in' + i).value = ''; }); render(); });
+  el('b-copy').addEventListener('click', function () { if (lastText && navigator.clipboard) navigator.clipboard.writeText(lastText); });
+  render();
+})();
+</script>
+</body>
+</html>

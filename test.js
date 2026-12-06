@@ -1,0 +1,17 @@
+const T=require('./mktest.js')(__dirname);const {ctx}=T;
+const ids=t=>ctx.scan(t).findings.map(f=>f.id);const has=(t,i)=>ids(t).indexOf(i)>-1;
+T.eq('files split',ctx.splitFiles('// FILE: a.liquid\nx\n// FILE: b.php\ny').map(f=>f.name),['a.liquid','b.php']);
+T.truthy('no lazy loading',has('<img src="a.png" width="1" height="1">','img-lazy'));T.eq('lazy image is fine',has('<img src="a.png" loading="lazy" width="1" height="1">','img-lazy'),false);
+T.truthy('no dimensions',has('<img src="a.png" loading="lazy">','img-size'));T.eq('dimensions present',has('<img src="a.png" width="10" height="10">','img-size'),false);
+T.truthy('img_url',has("{{ p.image | img_url: '600x' }}",'img-url'));T.eq('image_url is fine',has("{{ p.image | image_url: width: 600 }}",'img-url'),false);
+T.truthy('include',has("{% include 'card' %}",'include'));T.eq('render is fine',has("{% render 'card' %}",'include'),false);T.truthy('whitespace-trimmed include',has("{%- include 'card' -%}",'include'));
+T.truthy('blocking script',has('<script src="a.js"></script>','script'));T.eq('defer is fine',has('<script src="a.js" defer></script>','script'),false);T.eq('inline script is fine',has('<script>var a=1;</script>','script'),false);
+T.truthy('echoed input',has("echo $_GET['q'];",'echo-input'));T.truthy('echoed variable',has('echo $title;','echo-var'));T.eq('escaped output is fine',has('echo esc_html($title);','echo-var'),false);
+T.truthy('wpdb concatenation',has('$wpdb->query("DELETE FROM t WHERE id = " . $id);','wpdb'));T.eq('prepared query is fine',has('$wpdb->query($wpdb->prepare("DELETE FROM t WHERE id = %d", $id));','wpdb'),false);
+T.truthy('query_posts',has("query_posts('cat=3');",'query-posts'));T.truthy('eval',has('eval($code);','eval'));T.truthy('extract',has('extract($_POST);','extract'));
+T.truthy('missing nonce',has("if (isset($_POST['a'])) { save(); }",'nonce'));T.eq('verified nonce is fine',has("if (isset($_POST['a']) && wp_verify_nonce($_POST['n'],'x')) { save(); }",'nonce'),false);
+const s=ctx.scan(ctx.SAMPLE_INPUTS[0]);T.eq('two files',s.files,2);T.eq('nine findings',s.findings.length,9);
+T.eq('nonce reported on the first POST line',s.findings.find(f=>f.id==='nonce').line,4);T.eq('echo input line',s.findings.find(f=>f.id==='echo-input').line,1);T.eq('liquid file',s.findings.find(f=>f.id==='include').file,'sections/product.liquid');
+T.truthy('sorted by severity',s.findings.every((f,i,a)=>i===0||({high:0,medium:1,low:2})[a[i-1].sev]<=({high:0,medium:1,low:2})[f.sev]));
+const out=ctx.run(ctx.SAMPLE_INPUTS);T.eq('four stats',out.stats.length,4);T.eq('two high',out.stats[1][1],2);T.eq('items',out.items.length,9);T.eq('clean',ctx.run(['<p>hi</p>']).items[0].sev,'ok');T.truthy('empty',ctx.run(['']).error.indexOf('Paste')===0);
+T.done();
